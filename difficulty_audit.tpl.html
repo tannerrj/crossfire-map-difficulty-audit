@@ -1,0 +1,521 @@
+<meta charset="utf-8">
+<title>Crossfire - map difficulty audit</title>
+<style>
+  html, body { background: #fcfcfb; }
+  .viz-root {
+    color-scheme: light;
+    --surface-1: #fcfcfb;
+    --surface-2: #f0efec;
+    --border: #dddcd8;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #82817d;
+    --seq-150: #b7d3f6; --seq-250: #86b6ef; --seq-400: #3987e5;
+    --seq-450: #2a78d6; --seq-550: #1c5cab;
+    --under: #2a78d6;
+    --over: #e34948;
+    --mid: #c9c8c3;
+    --warn: #eda100;
+    --info: #4a3aa7;
+    --zebra: #f6f5f3;
+    --row-hover: #e2eefb;
+    --chip-on: #0b0b0b;
+    --chip-on-ink: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--surface-1);
+    color: var(--text-primary);
+    margin: 0;
+    padding: 24px;
+  }
+  @media (prefers-color-scheme: dark) {
+    html, body { background: #1a1a19; }
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1: #1a1a19;
+      --surface-2: #262625;
+      --border: #3b3b39;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted: #91908a;
+      --seq-150: #184f95; --seq-250: #256abf; --seq-400: #3987e5;
+      --seq-450: #5598e7; --seq-550: #86b6ef;
+      --under: #3987e5;
+      --over: #e66767;
+      --mid: #55554f;
+      --warn: #c98500;
+      --info: #9085e9;
+      --zebra: #201f1e;
+      --row-hover: #24344a;
+      --chip-on: #ffffff;
+      --chip-on-ink: #0b0b0b;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1: #1a1a19;
+    --surface-2: #262625;
+    --border: #3b3b39;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted: #91908a;
+    --seq-150: #184f95; --seq-250: #256abf; --seq-400: #3987e5;
+    --seq-450: #5598e7; --seq-550: #86b6ef;
+    --under: #3987e5;
+    --over: #e66767;
+    --mid: #55554f;
+    --warn: #c98500;
+    --info: #9085e9;
+    --zebra: #201f1e;
+    --row-hover: #24344a;
+    --chip-on: #ffffff;
+    --chip-on-ink: #0b0b0b;
+  }
+
+  .viz-root h1 { font-size: 20px; margin: 0 0 4px; }
+  .viz-root h2 { font-size: 14px; margin: 0 0 2px; font-weight: 620; }
+  .viz-root .sub { color: var(--text-secondary); font-size: 13px; margin: 0 0 16px; max-width: 76ch; }
+  .viz-root .note { color: var(--text-muted); font-size: 11.5px; margin: 4px 0 0; }
+  .viz-root code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em; }
+
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; margin: 0 0 20px; }
+  .stat { background: var(--surface-2); border: 1px solid var(--border);
+          border-radius: 8px; padding: 8px 14px; min-width: 108px; }
+  .stat .v { font-size: 22px; font-weight: 650; }
+  .stat .k { font-size: 11px; color: var(--text-secondary); }
+  .stat.acc-over .v { color: var(--over); }
+  .stat.acc-under .v { color: var(--under); }
+  .stat.acc-warn .v { color: var(--warn); }
+
+  .charts { display: flex; gap: 28px; flex-wrap: wrap; margin: 0 0 8px; }
+  .card { flex: 1 1 380px; min-width: 340px; }
+  .chart { display: flex; align-items: flex-end; gap: 2px; height: 150px;
+           border-bottom: 1px solid var(--border); margin-top: 14px; }
+  .chart .col { flex: 1 1 0; display: flex; flex-direction: column;
+                justify-content: flex-end; height: 100%; cursor: default; position: relative; }
+  .chart .bar { border-radius: 4px 4px 0 0; min-height: 1px; background: var(--seq-450); }
+  .chart .col:hover .bar { outline: 2px solid var(--text-primary); outline-offset: 1px; }
+  .chart .bar.zero { background: var(--mid); }
+  .chart .bar.neg { background: var(--under); }
+  .chart .bar.pos { background: var(--over); }
+  .axis { display: flex; gap: 2px; margin-top: 5px; }
+  .axis span { flex: 1 1 0; text-align: center; font-size: 9.5px;
+               color: var(--text-muted); overflow: hidden; }
+  .ymax { font-size: 10.5px; color: var(--text-muted); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px;
+            color: var(--text-secondary); margin: 8px 0 0; }
+  .legend .item { display: flex; align-items: center; gap: 5px; }
+  .legend .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+              margin: 22px 0 10px; }
+  .chip { border: 1px solid var(--border); background: var(--surface-2);
+          color: var(--text-primary); border-radius: 999px; padding: 4px 12px;
+          font-size: 12px; cursor: pointer; }
+  .chip:hover { border-color: var(--text-muted); }
+  .chip.on { background: var(--chip-on); color: var(--chip-on-ink); border-color: var(--chip-on); }
+  .controls input[type=search], .controls select {
+    border: 1px solid var(--border); background: var(--surface-1);
+    color: var(--text-primary); border-radius: 6px; padding: 5px 9px; font-size: 12px; }
+  .count { font-size: 12px; color: var(--text-secondary); margin-left: auto; }
+
+  .tblwrap { overflow-x: auto; }
+  table.audit { border-collapse: collapse; width: 100%; min-width: 900px; font-size: 12px; }
+  table.audit th, table.audit td { padding: 5px 10px; text-align: left; white-space: nowrap; }
+  table.audit thead th { background: var(--surface-2); font-weight: 600; position: sticky; top: 0;
+    border-bottom: 2px solid var(--border); cursor: pointer; user-select: none; }
+  table.audit thead th:hover { background: var(--border); }
+  table.audit thead th.asc::after, table.audit thead th.desc::after {
+    content: ""; display: inline-block; margin-left: 6px;
+    border-left: 4px solid transparent; border-right: 4px solid transparent; }
+  table.audit thead th.asc::after { border-bottom: 5px solid var(--text-secondary); }
+  table.audit thead th.desc::after { border-top: 5px solid var(--text-secondary); }
+  table.audit tbody td { border-bottom: 1px solid var(--surface-2); }
+  table.audit tbody tr:nth-child(even) { background: var(--zebra); }
+  table.audit tbody tr:hover { background: var(--row-hover); }
+  table.audit td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  table.audit td.path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  table.audit td.mono { color: var(--text-secondary); }
+  .dneg { color: var(--under); font-weight: 600; }
+  .dpos { color: var(--over); font-weight: 600; }
+  .flag { display: inline-block; border-radius: 4px; padding: 1px 6px; font-size: 10.5px;
+          border: 1px solid var(--border); margin-right: 3px; color: var(--text-secondary); }
+  .flag.over { border-color: var(--over); color: var(--over); }
+  .flag.under { border-color: var(--under); color: var(--under); }
+  .flag.spike { border-color: var(--warn); color: var(--warn); }
+  .flag.empty, .flag.ceiling { border-color: var(--info); color: var(--info); }
+
+  details.more { margin-top: 22px; font-size: 13px; }
+  details.more summary { cursor: pointer; color: var(--text-secondary); }
+  details.more table { border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+  details.more th, details.more td { padding: 5px 12px; text-align: left; }
+  details.more thead th { background: var(--surface-2); border-bottom: 2px solid var(--border);
+    cursor: pointer; user-select: none; white-space: nowrap; }
+  details.more tbody td { border-bottom: 1px solid var(--surface-2); }
+  details.more td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  #tip { position: fixed; display: none; z-index: 10; max-width: 420px;
+         background: var(--surface-1); color: var(--text-primary);
+         border: 1px solid var(--border); border-radius: 8px;
+         box-shadow: 0 4px 18px rgba(0,0,0,.25);
+         padding: 9px 11px; font-size: 12px; pointer-events: none; }
+  #tip h3 { margin: 0 0 3px; font-size: 12.5px; }
+  #tip .meta { color: var(--text-secondary); margin: 0 0 5px; }
+  #tip ul { margin: 0; padding-left: 15px; }
+  #tip li { margin: 1px 0; }
+</style>
+
+<div class="viz-root">
+  <h1>Crossfire - map difficulty audit</h1>
+  <p class="sub">Every map's declared <code>difficulty</code> header against the value
+    <code>calculate_difficulty()</code> would derive from what is actually standing on
+    the map. The engine only runs that calculation when the header is missing, and its
+    own source calls it guesswork - so a large divergence is a map worth reviewing by
+    hand, not a defect. Difficulty drives treasure generation, so an over-declared map
+    over-rewards and an under-declared map under-rewards. Two things are reported but
+    not judged: maps with nothing alive on them (the engine always returns 1, and a
+    shop's high difficulty is deliberately tuning treasure), and declared values above
+    25, which is as high as the engine's estimate goes.</p>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="controls" id="scale" style="margin-top:0">
+    <span style="font-size:12px;color:var(--text-secondary)">y scale</span>
+    <button class="chip on" data-s="log">log</button>
+    <button class="chip" data-s="linear">linear</button>
+  </div>
+
+  <div class="charts">
+    <div class="card">
+      <h2>Declared difficulty</h2>
+      <p class="note">Header value per map. <code>0</code> = no header; the server guesses.</p>
+      <div class="ymax" id="ymaxA"></div>
+      <div class="chart" id="chartA"></div>
+      <div class="axis" id="axisA"></div>
+    </div>
+    <div class="card">
+      <h2>Computed difficulty</h2>
+      <p class="note">What the engine derives from monster experience per square.</p>
+      <div class="ymax" id="ymaxB"></div>
+      <div class="chart" id="chartB"></div>
+      <div class="axis" id="axisB"></div>
+    </div>
+  </div>
+
+  <div class="charts">
+    <div class="card" style="flex-basis:100%">
+      <h2>Divergence - declared minus computed</h2>
+      <p class="note">Maps with a difficulty header and some experience on them. Zero
+        means the hand-set value agrees with the engine's estimate.</p>
+      <div class="ymax" id="ymaxC"></div>
+      <div class="chart" id="chartC"></div>
+      <div class="axis" id="axisC"></div>
+      <div class="legend">
+        <span class="item"><span class="sw" style="background:var(--under)"></span>declared lower than contents (under-rewarding)</span>
+        <span class="item"><span class="sw" style="background:var(--mid)"></span>agrees</span>
+        <span class="item"><span class="sw" style="background:var(--over)"></span>declared higher than contents (over-rewarding)</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="controls" id="controls">
+    <span id="chips"></span>
+    <select id="region"></select>
+    <input type="search" id="search" placeholder="filter by path or name" size="24">
+    <span class="count" id="count"></span>
+  </div>
+
+  <div class="tblwrap">
+    <table class="audit" id="tbl">
+      <thead><tr>
+        <th data-k="p">Map</th>
+        <th data-k="r">Region</th>
+        <th data-k="d" class="num">Declared</th>
+        <th data-k="c" class="num">Computed</th>
+        <th data-k="x" class="num">&Delta;</th>
+        <th data-k="m" class="num">Monsters</th>
+        <th data-k="l" class="num">Max lvl</th>
+        <th data-k="top" title="the single biggest experience award on the map">Top monster by exp</th>
+        <th data-k="e" class="num">Total exp</th>
+        <th data-k="sz" class="num">Size</th>
+        <th data-k="f">Flags</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <details class="more">
+    <summary>Per-region rollup and chart data</summary>
+    <table id="rtbl"><thead><tr>
+      <th data-k="r">Region</th><th data-k="n" class="num">Maps</th>
+      <th data-k="u" class="num">No header</th>
+      <th data-k="o" class="num">Over</th><th data-k="d" class="num">Under</th>
+      <th data-k="s" class="num">Spike</th>
+      <th data-k="md" class="num">Median declared</th>
+      <th data-k="mc" class="num">Median computed</th>
+      <th data-k="mx" class="num">Median &Delta;</th>
+    </tr></thead><tbody></tbody></table>
+    <table id="ctbl"><thead><tr>
+      <th>Bucket</th><th class="num">Declared</th><th class="num">Computed</th>
+      <th class="num">&Delta;</th>
+    </tr></thead><tbody></tbody></table>
+  </details>
+
+  <p class="note" id="prov"></p>
+  <div id="tip"></div>
+</div>
+
+<script>
+const DATA = /*__DATA__*/{};
+const ROWS = DATA.rows;
+const TH = DATA.threshold;
+const FLAGS = ["over", "under", "spike", "unset", "empty", "ceiling", "ok"];
+const FLAG_LABEL = {
+  over: "declared higher than the contents warrant",
+  under: "declared lower than the contents warrant",
+  spike: "a monster far above the declared difficulty",
+  unset: "no difficulty header - the engine guesses",
+  empty: "nothing alive on the map; difficulty only tunes treasure here",
+  ceiling: "declared above 25, past what the engine can estimate",
+  ok: "within the threshold"
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2); };
+
+/* ---------- summary ---------- */
+const has = (r, f) => r.f.indexOf(f) >= 0;
+const withHeader = ROWS.filter(r => r.d > 0);
+/* Only maps carrying experience can be compared against the engine estimate. */
+const judged = ROWS.filter(r => r.x !== null);
+const stats = [
+  { k: "maps scanned", v: ROWS.length },
+  { k: "with a difficulty header", v: withHeader.length },
+  { k: "no header (engine guesses)", v: ROWS.filter(r => has(r, "unset")).length },
+  { k: "no monsters (not judged)", v: ROWS.filter(r => has(r, "empty")).length },
+  { k: `declared &ge; ${TH} too high`, v: ROWS.filter(r => has(r, "over")).length, c: "acc-over" },
+  { k: `declared &ge; ${TH} too low`, v: ROWS.filter(r => has(r, "under")).length, c: "acc-under" },
+  { k: "monster level spikes", v: ROWS.filter(r => has(r, "spike")).length, c: "acc-warn" },
+  { k: "maps actually compared", v: judged.length },
+  { k: "median &Delta; on those", v: (() => { const m = median(judged.map(r => r.x)); return m > 0 ? "+" + m : m ?? "-"; })() },
+];
+$("stats").innerHTML = stats.map(s =>
+  `<div class="stat ${s.c || ""}"><div class="v">${s.v}</div><div class="k">${s.k}</div></div>`).join("");
+
+/* ---------- histograms ---------- */
+const DIFF_BINS = [];
+for (let i = 0; i <= 25; i++) DIFF_BINS.push({ lo: i, hi: i, label: String(i) });
+DIFF_BINS.push({ lo: 26, hi: Infinity, label: "26+" });
+
+function binDiff(values) {
+  const counts = DIFF_BINS.map(() => 0);
+  for (const v of values) {
+    const i = DIFF_BINS.findIndex(b => v >= b.lo && v <= b.hi);
+    if (i >= 0) counts[i]++;
+  }
+  return counts;
+}
+
+const DELTA_CAP = 12;
+const DELTA_BINS = [];
+for (let d = -DELTA_CAP; d <= DELTA_CAP; d++) {
+  DELTA_BINS.push({
+    d,
+    label: d === -DELTA_CAP ? "≤-12" : d === DELTA_CAP ? "12+" : (d % 3 === 0 ? String(d) : "")
+  });
+}
+function binDelta(values) {
+  const counts = DELTA_BINS.map(() => 0);
+  for (const v of values) counts[Math.max(0, Math.min(2 * DELTA_CAP, v + DELTA_CAP))]++;
+  return counts;
+}
+
+/* Counts here are long-tailed - difficulty 1 and delta 0 each hold over half
+   the maps - so the default y scale is log, with linear one click away. */
+let SCALE = "log";
+const CHARTS = [];
+
+function drawBars(chartId, axisId, ymaxId, bins, counts, kindOf, tipOf) {
+  const spec = { chartId, axisId, ymaxId, bins, counts, kindOf, tipOf };
+  CHARTS.push(spec);
+  paint(spec);
+}
+
+function paint(s) {
+  const max = Math.max(1, ...s.counts);
+  const frac = (c) => c <= 0 ? 0
+    : SCALE === "log" ? Math.log10(1 + c) / Math.log10(1 + max) : c / max;
+  $(s.ymaxId).textContent = `max ${max} maps` + (SCALE === "log" ? " - log scale" : "");
+  $(s.chartId).innerHTML = s.counts.map((c, i) =>
+    `<div class="col" data-i="${i}"><div class="bar ${s.kindOf(s.bins[i])}" ` +
+    `style="height:${c ? Math.max(2, frac(c) * 100) : 0}%"></div></div>`).join("");
+  $(s.axisId).innerHTML = s.bins.map(b => `<span>${esc(b.label)}</span>`).join("");
+  $(s.chartId).querySelectorAll(".col").forEach(col => {
+    const i = +col.dataset.i;
+    col.addEventListener("mousemove", e => showTip(e, s.tipOf(s.bins[i], s.counts[i])));
+    col.addEventListener("mouseleave", hideTip);
+  });
+}
+
+$("scale").addEventListener("click", e => {
+  const b = e.target.closest(".chip");
+  if (!b) return;
+  SCALE = b.dataset.s;
+  $("scale").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c.dataset.s === SCALE));
+  CHARTS.forEach(paint);
+});
+
+const declaredCounts = binDiff(ROWS.map(r => r.d));
+const computedCounts = binDiff(ROWS.map(r => r.c));
+const deltaCounts = binDelta(judged.map(r => r.x));
+
+drawBars("chartA", "axisA", "ymaxA", DIFF_BINS, declaredCounts, () => "",
+  (b, c) => `<h3>Declared ${esc(b.label)}</h3><p class="meta">${c} map${c === 1 ? "" : "s"}` +
+    (b.lo === 0 ? " with no difficulty header" : "") + "</p>");
+drawBars("chartB", "axisB", "ymaxB", DIFF_BINS, computedCounts, () => "",
+  (b, c) => `<h3>Computed ${esc(b.label)}</h3><p class="meta">${c} map${c === 1 ? "" : "s"}</p>`);
+drawBars("chartC", "axisC", "ymaxC", DELTA_BINS, deltaCounts,
+  b => b.d === 0 ? "zero" : b.d < 0 ? "neg" : "pos",
+  (b, c) => {
+    const dir = b.d === 0 ? "declared matches the engine estimate"
+      : b.d < 0 ? "declared lower than contents" : "declared higher than contents";
+    return `<h3>&Delta; ${b.d > 0 ? "+" : ""}${b.d}</h3><p class="meta">${c} map${c === 1 ? "" : "s"} - ${dir}</p>`;
+  });
+
+/* ---------- tooltip ---------- */
+const tip = $("tip");
+function showTip(e, htmlStr) {
+  tip.innerHTML = htmlStr;
+  tip.style.display = "block";
+  const r = tip.getBoundingClientRect();
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14;
+  tip.style.left = x + "px";
+  tip.style.top = y + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+
+/* ---------- filters + table ---------- */
+let active = new Set();
+let sortKey = "x", sortDir = -1;
+
+$("chips").innerHTML = FLAGS.map(f =>
+  `<button class="chip" data-f="${f}">${f} <span style="opacity:.6">${ROWS.filter(r => has(r, f)).length}</span></button>`).join(" ");
+$("chips").addEventListener("click", e => {
+  const b = e.target.closest(".chip");
+  if (!b) return;
+  const f = b.dataset.f;
+  if (active.has(f)) active.delete(f); else active.add(f);
+  b.classList.toggle("on", active.has(f));
+  render();
+});
+
+const regions = [...new Set(ROWS.map(r => r.r || "(none)"))].sort();
+$("region").innerHTML = `<option value="">all regions</option>` +
+  regions.map(r => `<option>${esc(r)}</option>`).join("");
+$("region").addEventListener("change", render);
+$("search").addEventListener("input", render);
+
+document.querySelectorAll("#tbl thead th").forEach(th => th.addEventListener("click", () => {
+  const k = th.dataset.k;
+  if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = k === "p" || k === "r" ? 1 : -1; }
+  render();
+}));
+
+function sortVal(r, k) {
+  if (k === "top") return r.t.length ? r.t[0].l : -1;
+  if (k === "sz") return r.w * r.h;
+  if (k === "f") return r.f.join(" ");
+  if (k === "x") return r.x === null ? -999 : r.x;
+  return r[k];
+}
+
+function render() {
+  const q = $("search").value.trim().toLowerCase();
+  const reg = $("region").value;
+  let rows = ROWS.filter(r => {
+    if (active.size && ![...active].some(f => has(r, f))) return false;
+    if (reg && (r.r || "(none)") !== reg) return false;
+    if (q && !(r.p.toLowerCase().includes(q) || (r.n || "").toLowerCase().includes(q))) return false;
+    return true;
+  });
+  rows.sort((a, b) => {
+    const x = sortVal(a, sortKey), y = sortVal(b, sortKey);
+    if (typeof x === "string" || typeof y === "string")
+      return String(x).localeCompare(String(y)) * sortDir;
+    return (x - y) * sortDir;
+  });
+  document.querySelectorAll("#tbl thead th").forEach(th => {
+    th.classList.remove("asc", "desc");
+    if (th.dataset.k === sortKey) th.classList.add(sortDir > 0 ? "asc" : "desc");
+  });
+  $("count").textContent = `${rows.length} of ${ROWS.length} maps`;
+  $("tbl").tBodies[0].innerHTML = rows.map(r => {
+    const top = r.t.length ? `${esc(r.t[0].n)} <span style="color:var(--text-muted)">lvl ${r.t[0].l}</span>` : "";
+    const d = r.x === null ? '<span style="color:var(--text-muted)">-</span>'
+      : r.x === 0 ? "0"
+        : `<span class="${r.x < 0 ? "dneg" : "dpos"}">${r.x > 0 ? "+" : ""}${r.x}</span>`;
+    return `<tr><td class="path" title="${esc(r.n)}">${esc(r.p)}</td>` +
+      `<td class="mono">${esc(r.r || "-")}</td>` +
+      `<td class="num">${r.d || '<span style="color:var(--text-muted)">-</span>'}</td>` +
+      `<td class="num">${r.c}</td><td class="num">${d}</td>` +
+      `<td class="num">${r.m}${r.g ? ` <span style="color:var(--text-muted)">+${r.g}g</span>` : ""}</td>` +
+      `<td class="num">${r.l || ""}</td><td>${top}</td>` +
+      `<td class="num">${r.e.toLocaleString()}</td>` +
+      `<td class="num">${r.w}×${r.h}</td>` +
+      `<td>${r.f.map(f => `<span class="flag ${f}" title="${FLAG_LABEL[f]}">${f}</span>`).join("")}</td></tr>`;
+  }).join("");
+}
+
+/* ---------- region rollup + chart data table ---------- */
+const byRegion = {};
+for (const r of ROWS) {
+  const key = r.r || "(none)";
+  const g = byRegion[key] || (byRegion[key] = { r: key, n: 0, u: 0, o: 0, d: 0, s: 0, dd: [], cc: [], xx: [] });
+  g.n++;
+  if (has(r, "unset")) g.u++;
+  if (has(r, "over")) g.o++;
+  if (has(r, "under")) g.d++;
+  if (has(r, "spike")) g.s++;
+  if (r.d > 0) { g.dd.push(r.d); g.xx.push(r.x); }
+  g.cc.push(r.c);
+}
+const regionRows = Object.values(byRegion).map(g => ({
+  ...g, md: median(g.dd), mc: median(g.cc), mx: median(g.xx)
+}));
+let rsortKey = "n", rsortDir = -1;
+function renderRegions() {
+  regionRows.sort((a, b) => {
+    const x = a[rsortKey] ?? -999, y = b[rsortKey] ?? -999;
+    return typeof x === "string" ? String(x).localeCompare(String(y)) * rsortDir : (x - y) * rsortDir;
+  });
+  document.querySelectorAll("#rtbl thead th").forEach(th => {
+    th.classList.remove("asc", "desc");
+    if (th.dataset.k === rsortKey) th.classList.add(rsortDir > 0 ? "asc" : "desc");
+  });
+  $("rtbl").tBodies[0].innerHTML = regionRows.map(g =>
+    `<tr><td>${esc(g.r)}</td><td class="num">${g.n}</td><td class="num">${g.u}</td>` +
+    `<td class="num">${g.o}</td><td class="num">${g.d}</td><td class="num">${g.s}</td>` +
+    `<td class="num">${g.md ?? "-"}</td><td class="num">${g.mc ?? "-"}</td>` +
+    `<td class="num">${g.mx === null || g.mx === undefined ? "-" : (g.mx > 0 ? "+" : "") + g.mx}</td></tr>`).join("");
+}
+document.querySelectorAll("#rtbl thead th").forEach(th => th.addEventListener("click", () => {
+  const k = th.dataset.k;
+  if (rsortKey === k) rsortDir = -rsortDir; else { rsortKey = k; rsortDir = k === "r" ? 1 : -1; }
+  renderRegions();
+}));
+renderRegions();
+
+$("ctbl").tBodies[0].innerHTML = DIFF_BINS.map((b, i) =>
+  `<tr><td>difficulty ${esc(b.label)}</td><td class="num">${declaredCounts[i]}</td>` +
+  `<td class="num">${computedCounts[i]}</td><td class="num"></td></tr>`).join("") +
+  DELTA_BINS.map((b, i) =>
+    `<tr><td>&Delta; ${b.d === -DELTA_CAP ? "≤ -12" : b.d === DELTA_CAP ? "≥ 12" : (b.d > 0 ? "+" : "") + b.d}</td>` +
+    `<td class="num"></td><td class="num"></td><td class="num">${deltaCounts[i]}</td></tr>`).join("");
+
+$("prov").textContent = `maps: ${DATA.sources.maps} | archetypes: ${DATA.sources.arch} ` +
+  `(${DATA.sources.arch_count} loaded) | experience table: ${DATA.sources.exp_table} | ` +
+  `flag threshold |Δ| ≥ ${TH}; spike = max monster level ≥ declared + ${DATA.spike_abs} and ≥ ${DATA.spike_mul}× declared`;
+
+render();
+</script>

@@ -1,0 +1,13 @@
+# The report is a build artifact - regenerate it with difficulty_audit.py.
+# Remove this line (or force-add the file) to publish a copy via GitHub Pages.
+difficulty_audit.html
+
+# CSV exports (--csv)
+*.csv
+
+# Python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
